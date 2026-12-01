@@ -6,11 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Leazycms\FLC\Traits\Fileable;
 use Leazycms\Web\Models\Trait\Notificationable;
+use App\Models\Plugins\EOffice\Traits\HasWaNotifications;
 
 class Arsip extends Model
 {
 
-    use Fileable,SoftDeletes,HasUuids,Notificationable;
+    use Fileable,SoftDeletes,HasUuids,Notificationable,HasWaNotifications;
     protected $fillable = [
         'surat_dari',
         'hal',

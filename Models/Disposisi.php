@@ -5,11 +5,12 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Leazycms\FLC\Traits\Fileable;
+use App\Models\Plugins\EOffice\Traits\HasWaNotifications;
 
 class Disposisi extends Model
 {
 
-    use SoftDeletes,HasUuids,Fileable;
+    use SoftDeletes,HasUuids,Fileable,HasWaNotifications;
     protected $fillable = [
         'user_id',
         'pejabat_id',

@@ -155,6 +155,11 @@
                                                     </span>
                                                     <span class="text-xs text-slate-400">{{ $row->created_at->diffForHumans() }}</span>
                                                 </div>
+                                                @if(e_office_user()->is_kadis() || e_office_user()->is_kasubag() || e_office_user()->is_operator())
+                                                    <div class="mb-2">
+                                                        @include('e-office::partials.wa-badge', ['notif' => $row->waNotif('disposisi_kadis'), 'label' => 'Notif WA ke ' . ($row->pejabat->nama ?? $row->pejabat->jabatan)])
+                                                    </div>
+                                                @endif
                                                 
                                                 @if(e_office_user()->pejabat->id == $row->pejabat->id)
                                                     @if($row->belum_dibalas())
@@ -364,6 +369,9 @@
                             @if($data->sudah_paraf())
                                 <p class="text-sm text-slate-600 mb-2">Kasubag telah memeriksa dan memberikan paraf persetujuan.</p>
                                 <p class="text-xs text-slate-400">{{ $data->paraf_kasubagumum_pada->diffForHumans() }}</p>
+                                @if($data->sudah_diteruskan_kekadis())
+                                    @include('e-office::partials.wa-badge', ['notif' => $data->waNotif('teruskan_kadis'), 'label' => 'Notif WA ke Kepala Dinas'])
+                                @endif
                             @else
                                 @if(e_office_user()->is_kasubag())
                                     <div class="mt-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
@@ -393,6 +401,9 @@
                             <h5 class="font-semibold text-slate-800 mb-1">Surat Diterima & Diinput</h5>
                             <p class="text-sm text-slate-600 mb-2">Operator telah menginput surat ke sistem.</p>
                             <p class="text-xs text-slate-400">{{ $data->created_at->diffForHumans() }}</p>
+                            @if($data->file_surat)
+                                @include('e-office::partials.wa-badge', ['notif' => $data->waNotif('surat_baru'), 'label' => 'Notif WA ke Kasubag Umum'])
+                            @endif
                         </div>
                     </div>
                 </div>
@@ -412,6 +423,9 @@
                                 <p class="text-sm text-emerald-800 mb-2">Surat telah diteruskan kepada <strong>{{ $teruskan->wa_pejabat->nama }}</strong> ({{ $teruskan->wa_pejabat->jabatan }}).</p>
                                 <p class="text-xs text-emerald-600 mb-3"><i class="fa fa-clock-o mr-1"></i> {{ $teruskan->teruskan_ke_whatsapp_pada->diffForHumans() }}</p>
                                 <div class="bg-white p-2.5 rounded-lg border border-emerald-100 text-sm text-slate-700 italic">"{{ $teruskan->catatan }}"</div>
+                                <div class="mt-3">
+                                    @include('e-office::partials.wa-badge', ['notif' => $teruskan->waNotif('teruskan_staf'), 'label' => 'Notif WA ke ' . ($teruskan->wa_pejabat->nama ?? 'staf')])
+                                </div>
                             </div>
                         @else
                             <div class="space-y-4">

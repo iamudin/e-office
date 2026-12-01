@@ -31,14 +31,23 @@ class DashboardController extends Controller implements HasMiddleware
         if ($request->isMethod('PUT')) {
             $data = $request->validate([
                 'api_url' => 'required|url',
-                'api_session' => 'required|string',
+                'api_key' => 'nullable|string|max:255|regex:/^[^\s"\'#$\\\\]+$/',
+                'api_session' => 'required|string|max:100|regex:/^[A-Za-z0-9_\-]+$/',
                 'custom_domain' => 'nullable|string|max:100',
+            ], [
+                'api_key.regex' => 'API Key tidak boleh mengandung spasi atau karakter " \' # $ \\',
+                'api_session.regex' => 'Nama sesi hanya boleh huruf, angka, tanda - dan _',
             ]);
 
-            rewrite_env([
-                'WA_HOST' => $data['api_url'],
+            $env = [
+                'WA_HOST' => rtrim($data['api_url'], '/'),
                 'WA_SESSION' => $data['api_session'],
-            ]);
+            ];
+            // API Key dikosongkan = tetap memakai key lama.
+            if (!empty($data['api_key'])) {
+                $env['WA_API_KEY'] = $data['api_key'];
+            }
+            rewrite_env($env);
 
             $domain = $request->custom_domain;
             if (filter_var($domain, FILTER_VALIDATE_URL)) {
@@ -63,7 +72,16 @@ class DashboardController extends Controller implements HasMiddleware
 
             return back()->with('success', 'Pengaturan berhasil disimpan');
         }
-        return view('e-office::admin.appconfig', compact('customDomain'));
+        $waStatus = \App\Models\Plugins\EOffice\WaGateway::status();
+        try {
+            $waFailed = \App\Models\Plugins\EOffice\WaNotification::query()
+                ->where('status', \App\Models\Plugins\EOffice\WaNotification::GAGAL)
+                ->where('created_at', '>=', now()->subDays(7))
+                ->count();
+        } catch (\Throwable $e) {
+            $waFailed = 0; // tabel belum dimigrasi
+        }
+        return view('e-office::admin.appconfig', compact('customDomain', 'waStatus', 'waFailed'));
     }
     function judulPeriode($tanggalMulai, $tanggalAkhir)
     {

@@ -7,6 +7,7 @@ use Leazycms\FLC\Models\File;
 use Illuminate\Http\UploadedFile;
 use App\Models\Plugins\EOffice\Arsip;
 use App\Models\Plugins\EOffice\WaSender;
+use App\Models\Plugins\EOffice\WaNotification;
 use App\Models\Plugins\EOffice\Pejabat;
 use App\Models\Plugins\EOffice\Disposisi;
 use App\Http\Controllers\Controller;
@@ -172,6 +173,9 @@ class SuratMasukController extends Controller implements HasMiddleware
         e_office_auth_check();
         if ($request->perbarui_dipsosisi && e_office_user()->is_kadis()) {
             $arsip->update(['disposisi_pada' => null]);
+            WaNotification::where('notifiable_type', (new Disposisi)->getMorphClass())
+                ->whereIn('notifiable_id', $arsip->disposisis()->withTrashed()->pluck('id'))
+                ->delete();
             $arsip->disposisis()->forceDelete();
             return redirect(plugin_route('e-office.surat-masuk.show', $arsip->id))->with('success', 'Disposisi berhasil diperbarui');
         }
@@ -203,6 +207,9 @@ class SuratMasukController extends Controller implements HasMiddleware
                 'document_url' => $filearsip,
                 'type' => 'file',
                 'text' => 'Disposisi surat masuk untuk ditindak lanjuti',
+                'notifiable' => $d,
+                'context' => 'teruskan_staf',
+                'recipient' => $pejabat->nama . ' (' . $pejabat->jabatan . ')',
             ]);
             return redirect(plugin_route('e-office.surat-masuk.index'))->with('success', 'Surat berhasil diteruskan ke ke ' . $pejabat->jabatan);
         }
@@ -210,7 +217,7 @@ class SuratMasukController extends Controller implements HasMiddleware
         if ($request->paraf_kasubag && $request->teruskan_ke_kadis) {
             $pejabat = Pejabat::whereHas('user', function ($q) {
                 $q->whereStatus('active');
-            })->select('user_id', 'nohp', 'id')->whereAliasJabatan('KADIS')->first();
+            })->select('user_id', 'nohp', 'id', 'nama', 'jabatan')->whereAliasJabatan('KADIS')->first();
             if (empty($pejabat)) {
                 return back()->with('warning', 'Data Kepala Dinas tidak ditemukan atau user belum diaktifkan');
             }
@@ -228,6 +235,9 @@ class SuratMasukController extends Controller implements HasMiddleware
             WaSender::dispatch([
                 'to' => $pejabat->nohp,
                 'text' => "Surat masuk dari " . $arsip->surat_dari . " untuk di disposisi di link berikut :\n" . $notif,
+                'notifiable' => $arsip,
+                'context' => 'teruskan_kadis',
+                'recipient' => $pejabat->nama . ' (Kepala Dinas)',
             ]);
             return redirect(plugin_route('e-office.surat-masuk.index'))->with('success', 'Surat berhasil di paraf dan diteruskan ke Kepala Dinas');
         }
@@ -260,7 +270,7 @@ class SuratMasukController extends Controller implements HasMiddleware
                     'message' => 'Ada surat Terbaru untuk anda',
                     'url' => plugin_route('e-office.surat-masuk.show', $arsip->id),
                 ]);
-                $arsip->disposisis()->updateOrCreate([
+                $disposisi = $arsip->disposisis()->updateOrCreate([
                     'arsip_id' => $arsip->id,
                     'user_id' => $row->user_id,
                     'pejabat_id' => $row->id,
@@ -268,6 +278,9 @@ class SuratMasukController extends Controller implements HasMiddleware
                 WaSender::dispatch([
                     'to' => $row->nohp,
                     'text' => "Disposisi Kepala Dinas surat masuk dari " . $arsip->surat_dari . ".\n Klik tautan berikut untuk melihat.\n" . $notif,
+                    'notifiable' => $disposisi,
+                    'context' => 'disposisi_kadis',
+                    'recipient' => $row->nama . ' (' . $row->jabatan . ')',
                 ]);
             }
             return redirect(plugin_route('e-office.surat-masuk.index'))->with('success', 'Surat berhasil di disposisi');
@@ -277,7 +290,7 @@ class SuratMasukController extends Controller implements HasMiddleware
     public function show($surat)
     {
         e_office_auth_check();
-        $surat = Arsip::with('disposisis.pejabat')->find($surat);
+        $surat = Arsip::with('disposisis.pejabat', 'disposisis.waNotifications', 'waNotifications')->find($surat);
         plugin_page_name($surat->nomor_surat . " - Surat Masuk - E-Office");
 
         if (empty($surat)) {
@@ -355,7 +368,7 @@ class SuratMasukController extends Controller implements HasMiddleware
             if ($fileRecord && $fileRecord->file_path) {
                 $this->storePdfPathToConvert(Storage::path($fileRecord->file_path));
             }
-            $pejabat = Pejabat::select('user_id', 'nohp')->whereAliasJabatan('KASUBAGUMUM')->first();
+            $pejabat = Pejabat::select('user_id', 'nohp', 'nama', 'jabatan')->whereAliasJabatan('KASUBAGUMUM')->first();
             if (empty($pejabat)) {
                 return back()->with('warning', 'Belum bisa input surat, Kasubag Umum belum tersedia');
             }
@@ -368,6 +381,9 @@ class SuratMasukController extends Controller implements HasMiddleware
             WaSender::dispatch([
                 'to' => $pejabat->nohp,
                 'text' => "Surat masuk dari " . $data->surat_dari . ".\nKlik tautan berikut untuk melihat\n" . $notif,
+                'notifiable' => $data,
+                'context' => 'surat_baru',
+                'recipient' => $pejabat->nama . ' (Kasubag Umum)',
             ]);
         }
         return redirect(plugin_route('e-office.surat-masuk.index'))->with('success', 'Berhasil dibuat');
@@ -428,7 +444,7 @@ class SuratMasukController extends Controller implements HasMiddleware
     {
         e_office_auth_check();
         $user = e_office_user();
-        $data = Arsip::with('user.pejabat', 'disposisis.pejabat');
+        $data = Arsip::with('user.pejabat', 'disposisis.pejabat', 'disposisis.waNotifications', 'waNotifications');
         if (e_office_user()->is_kasubag()) {
             if (strpos($request->header('referer'), 'selesai') === false) {
                 $data = $data->whereNull('paraf_kasubagumum_pada')->whereNull('diteruskan_ke_kadis')->latest('diteruskan_ke_kadis');
@@ -470,6 +486,7 @@ class SuratMasukController extends Controller implements HasMiddleware
                     $up = $row->disposisis->where('pejabat_id', $user->pejabat->id)->first();
                     if ($up?->dibaca_pada && $up?->teruskan_ke_whatsapp_pada) {
                         $status = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700">Dibaca & Diteruskan</span>';
+                        $status .= view('e-office::partials.wa-badge', ['notif' => $up->waNotif('teruskan_staf'), 'label' => 'WA Staf', 'compact' => true])->render();
                     } elseif ($up?->dibaca_pada && !$up?->teruskan_ke_whatsapp_pada) {
                         $status = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700">Sudah Dibaca</span>';
                     } else {
@@ -479,13 +496,15 @@ class SuratMasukController extends Controller implements HasMiddleware
                     $status = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-sky-50 text-sky-700">Belum Disposisi</span>';
                     if ($row->disposisi_pada) {
                         $status = '<span class="text-xs text-gray-500">Diteruskan kepada</span><br>';
-                        $status .= collect($row->disposisis)->map(fn($item) => strtoupper($item->pejabat->jabatan))->join(', ');
-                        $status .= '<br><span class="inline-flex items-center gap-1 px-2 py-0.5 mt-1 rounded text-[10px] font-medium bg-orange-100 text-gray-500"><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>' . $row->disposisi_pada?->diffForHumans() . '</span>';
+                        $status .= collect($row->disposisis)->map(fn($item) => '<div class="mb-1"><span class="font-medium">' . e(strtoupper($item->pejabat->jabatan)) . '</span>'
+                            . view('e-office::partials.wa-badge', ['notif' => $item->waNotif('disposisi_kadis'), 'label' => 'WA', 'compact' => true])->render() . '</div>')->join('');
+                        $status .= '<span class="inline-flex items-center gap-1 px-2 py-0.5 mt-1 rounded text-[10px] font-medium bg-orange-100 text-gray-500"><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>' . $row->disposisi_pada?->diffForHumans() . '</span>';
                     }
                 } elseif ($user->is_kasubag()) {
                     $status = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-sky-50 text-sky-700">Belum Diparaf</span>';
                     if ($row->sudah_paraf()) {
                         $status = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700">Sudah Diparaf</span>';
+                        $status .= view('e-office::partials.wa-badge', ['notif' => $row->waNotif('teruskan_kadis'), 'label' => 'WA Kadis', 'compact' => true])->render();
                         $status .= '<br><span class="inline-flex items-center gap-1 px-2 py-0.5 mt-1 rounded text-[10px] font-medium bg-orange-100 text-gray-500"><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>' . $row->paraf_kasubagumum_pada?->diffForHumans() . '</span>';
                     }
                 } elseif ($user->is_operator()) {
@@ -493,6 +512,7 @@ class SuratMasukController extends Controller implements HasMiddleware
                     if ($row->paraf_kasubagumum_pada && $row->diteruskan_ke_kadis) {
                         $status = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700">Sudah Diproses</span>';
                     }
+                    $status .= view('e-office::partials.wa-badge', ['notif' => $row->waNotif('surat_baru'), 'label' => 'WA Kasubag', 'compact' => true])->render();
                 }
                 return $status;
             })
@@ -516,6 +536,31 @@ class SuratMasukController extends Controller implements HasMiddleware
             })
             ->rawColumns(['status', 'action'])
             ->toJson();
+    }
+
+    /**
+     * Kirim ulang notifikasi WhatsApp yang gagal.
+     */
+    public function resendWa($id)
+    {
+        e_office_auth_check();
+        $notif = WaNotification::find($id);
+        if (!$notif) {
+            return response()->json(['success' => false, 'message' => 'Data notifikasi tidak ditemukan.'], 404);
+        }
+        if (!$notif->canResend()) {
+            return response()->json(['success' => false, 'message' => 'Notifikasi ini tidak dapat dikirim ulang.'], 403);
+        }
+
+        WaSender::dispatch(array_merge($notif->payload ?? [], ['notification_id' => $notif->id]));
+        $notif->refresh();
+
+        $message = match ($notif->status) {
+            WaNotification::TERKIRIM => 'Notifikasi WhatsApp berhasil dikirim.',
+            WaNotification::GAGAL => 'Masih gagal terkirim: ' . $notif->error,
+            default => 'Notifikasi dimasukkan ke antrean pengiriman.',
+        };
+        return response()->json(['success' => $notif->status !== WaNotification::GAGAL, 'status' => $notif->status, 'message' => $message]);
     }
 
     public function destroy(Arsip $arsip)
