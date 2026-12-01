@@ -486,7 +486,7 @@ class SuratMasukController extends Controller implements HasMiddleware
                     $up = $row->disposisis->where('pejabat_id', $user->pejabat->id)->first();
                     if ($up?->dibaca_pada && $up?->teruskan_ke_whatsapp_pada) {
                         $status = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700">Dibaca & Diteruskan</span>';
-                        $status .= view('e-office::partials.wa-badge', ['notif' => $up->waNotif('teruskan_staf'), 'label' => 'WA Staf', 'compact' => true])->render();
+                        $status .= view('e-office::partials.wa-badge', ['notif' => $up->waNotif('teruskan_staf'), 'model' => $up, 'context' => 'teruskan_staf', 'label' => 'WA Staf', 'compact' => true])->render();
                     } elseif ($up?->dibaca_pada && !$up?->teruskan_ke_whatsapp_pada) {
                         $status = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700">Sudah Dibaca</span>';
                     } else {
@@ -497,14 +497,14 @@ class SuratMasukController extends Controller implements HasMiddleware
                     if ($row->disposisi_pada) {
                         $status = '<span class="text-xs text-gray-500">Diteruskan kepada</span><br>';
                         $status .= collect($row->disposisis)->map(fn($item) => '<div class="mb-1"><span class="font-medium">' . e(strtoupper($item->pejabat->jabatan)) . '</span>'
-                            . view('e-office::partials.wa-badge', ['notif' => $item->waNotif('disposisi_kadis'), 'label' => 'WA', 'compact' => true])->render() . '</div>')->join('');
+                            . view('e-office::partials.wa-badge', ['notif' => $item->waNotif('disposisi_kadis'), 'model' => $item, 'context' => 'disposisi_kadis', 'label' => 'WA', 'compact' => true])->render() . '</div>')->join('');
                         $status .= '<span class="inline-flex items-center gap-1 px-2 py-0.5 mt-1 rounded text-[10px] font-medium bg-orange-100 text-gray-500"><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>' . $row->disposisi_pada?->diffForHumans() . '</span>';
                     }
                 } elseif ($user->is_kasubag()) {
                     $status = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-sky-50 text-sky-700">Belum Diparaf</span>';
                     if ($row->sudah_paraf()) {
                         $status = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700">Sudah Diparaf</span>';
-                        $status .= view('e-office::partials.wa-badge', ['notif' => $row->waNotif('teruskan_kadis'), 'label' => 'WA Kadis', 'compact' => true])->render();
+                        $status .= view('e-office::partials.wa-badge', ['notif' => $row->waNotif('teruskan_kadis'), 'model' => $row, 'context' => 'teruskan_kadis', 'label' => 'WA Kadis', 'compact' => true])->render();
                         $status .= '<br><span class="inline-flex items-center gap-1 px-2 py-0.5 mt-1 rounded text-[10px] font-medium bg-orange-100 text-gray-500"><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>' . $row->paraf_kasubagumum_pada?->diffForHumans() . '</span>';
                     }
                 } elseif ($user->is_operator()) {
@@ -512,7 +512,7 @@ class SuratMasukController extends Controller implements HasMiddleware
                     if ($row->paraf_kasubagumum_pada && $row->diteruskan_ke_kadis) {
                         $status = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700">Sudah Diproses</span>';
                     }
-                    $status .= view('e-office::partials.wa-badge', ['notif' => $row->waNotif('surat_baru'), 'label' => 'WA Kasubag', 'compact' => true])->render();
+                    $status .= view('e-office::partials.wa-badge', ['notif' => $row->waNotif('surat_baru'), 'model' => $row, 'context' => 'surat_baru', 'label' => 'WA Kasubag', 'compact' => true])->render();
                 }
                 return $status;
             })
@@ -536,6 +536,56 @@ class SuratMasukController extends Controller implements HasMiddleware
             })
             ->rawColumns(['status', 'action'])
             ->toJson();
+    }
+
+    /**
+     * Kirim notifikasi WA secara manual untuk tahap yang belum punya catatan pengiriman
+     * (mis. disposisi lama). Bila sudah ada catatan gagal/macet, dikirim ulang memakai catatan itu.
+     */
+    public function sendWa(Request $request)
+    {
+        e_office_auth_check();
+        $request->validate([
+            'model' => 'required|in:arsip,disposisi',
+            'id' => 'required|string',
+            'context' => 'required|in:' . implode(',', array_keys(WaNotification::CONTEXTS)),
+        ]);
+
+        $model = $request->model === 'arsip' ? Arsip::find($request->id) : Disposisi::find($request->id);
+        if (!$model) {
+            return response()->json(['success' => false, 'message' => 'Data surat/disposisi tidak ditemukan.'], 404);
+        }
+        if (!WaNotification::userCanSend(e_office_user(), $model)) {
+            return response()->json(['success' => false, 'message' => 'Anda tidak berhak mengirim notifikasi ini.'], 403);
+        }
+
+        $existing = $model->waNotif($request->context);
+        if ($existing) {
+            if ($existing->isSent()) {
+                return response()->json(['success' => false, 'message' => 'Notifikasi ini sudah terkirim.'], 422);
+            }
+            if ($existing->isPending() && !$existing->isStuck()) {
+                return response()->json(['success' => false, 'message' => 'Notifikasi ini masih dalam antrean pengiriman.'], 422);
+            }
+            if (!empty($existing->payload)) {
+                return $this->resendWa($existing->id);
+            }
+        }
+
+        $built = \App\Models\Plugins\EOffice\WaNotifier::payloadFor($model, $request->context);
+        if (!$built['ok']) {
+            return response()->json(['success' => false, 'message' => $built['error']], 422);
+        }
+
+        WaSender::dispatch($built['data']);
+        $notif = $model->waNotif($request->context);
+
+        $message = match ($notif?->status) {
+            WaNotification::TERKIRIM => 'Notifikasi WhatsApp berhasil dikirim.',
+            WaNotification::GAGAL => 'Gagal terkirim: ' . $notif->error,
+            default => 'Notifikasi dimasukkan ke antrean pengiriman.',
+        };
+        return response()->json(['success' => $notif?->status !== WaNotification::GAGAL, 'status' => $notif?->status, 'message' => $message]);
     }
 
     /**

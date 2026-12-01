@@ -16,7 +16,7 @@
 @section('content')
     <div class="container-fluid">
         <div class="row justify-content-center">
-            <div class="col-lg-8">
+            <div class="col-lg-10 col-xl-9">
 
                 {{-- ── Status Perangkat WhatsApp ── --}}
                 <div class="card shadow-sm mb-4" id="waDeviceCard">
@@ -153,6 +153,150 @@
                             </button>
                         </div>
                     </form>
+                </div>
+
+                {{-- ── Riwayat Kirim Notifikasi WA ── --}}
+                @php
+                    $waStatusTabs = [
+                        '' => ['Semua', 'secondary', $waCounts['semua']],
+                        'terkirim' => ['Terkirim', 'success', $waCounts['terkirim']],
+                        'gagal' => ['Gagal', 'danger', $waCounts['gagal']],
+                        'antrian' => ['Antrean', 'warning', $waCounts['antrian']],
+                    ];
+                    $curStatus = request('wa_status', '');
+                    $contexts = \App\Models\Plugins\EOffice\WaNotification::CONTEXTS;
+                @endphp
+                <div class="card shadow-sm mb-4" id="riwayat-wa">
+                    <div class="card-header bg-white">
+                        <h5 class="mb-0 font-weight-bold"><i class="fa fa-history text-info mr-2"></i> Riwayat Kirim Notifikasi WA</h5>
+                        <small class="text-muted">Semua notifikasi WhatsApp yang dikirim sistem beserta status dan alasan jika tidak terkirim.</small>
+                    </div>
+                    <div class="card-body pb-2">
+                        @if(is_null($waLogs))
+                            <div class="alert alert-warning small mb-0">
+                                Tabel riwayat belum tersedia. Jalankan migrasi:
+                                <code>php artisan migrate --path=resources/plugins/e-office/migrations/2026_12_01_000001_create_e_office_wa_notifications_table.php</code>
+                            </div>
+                        @else
+                            {{-- Tab status --}}
+                            <ul class="nav nav-pills mb-3 flex-wrap" style="gap: .25rem;">
+                                @foreach($waStatusTabs as $key => [$text, $color, $count])
+                                    <li class="nav-item">
+                                        <a class="nav-link py-1 px-3 {{ $curStatus === $key ? 'active' : '' }}"
+                                            href="{{ request()->fullUrlWithQuery(['wa_status' => $key ?: null, 'wa_page' => null]) }}#riwayat-wa">
+                                            {{ $text }} <span class="badge badge-{{ $curStatus === $key ? 'light' : $color }} ml-1">{{ $count }}</span>
+                                        </a>
+                                    </li>
+                                @endforeach
+                            </ul>
+
+                            {{-- Filter --}}
+                            <form method="GET" action="{{ route('e-office.pengaturan.index') }}#riwayat-wa" class="form-row align-items-end mb-3">
+                                @if($curStatus) <input type="hidden" name="wa_status" value="{{ $curStatus }}"> @endif
+                                <div class="col-sm-5 mb-2">
+                                    <select name="wa_context" class="form-control form-control-sm">
+                                        <option value="">Semua tahap</option>
+                                        @foreach($contexts as $key => $text)
+                                            <option value="{{ $key }}" {{ request('wa_context') === $key ? 'selected' : '' }}>{{ $text }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-sm-5 mb-2">
+                                    <input type="text" name="wa_q" value="{{ request('wa_q') }}" class="form-control form-control-sm"
+                                        placeholder="Cari nama, nomor, atau alasan...">
+                                </div>
+                                <div class="col-sm-2 mb-2 d-flex" style="gap: .25rem;">
+                                    <button class="btn btn-sm btn-primary flex-fill" type="submit"><i class="fa fa-search"></i></button>
+                                    @if(request('wa_context') || request('wa_q') || $curStatus)
+                                        <a href="{{ route('e-office.pengaturan.index') }}#riwayat-wa" class="btn btn-sm btn-light flex-fill" title="Reset filter"><i class="fa fa-times"></i></a>
+                                    @endif
+                                </div>
+                            </form>
+
+                            <div class="table-responsive">
+                                <table class="table table-sm table-hover small mb-2">
+                                    <thead class="thead-light">
+                                        <tr>
+                                            <th style="white-space: nowrap;">Waktu</th>
+                                            <th>Tahap / Surat</th>
+                                            <th>Penerima</th>
+                                            <th>Status</th>
+                                            <th class="text-right">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @forelse($waLogs as $log)
+                                            @php
+                                                $arsip = $log->relatedArsip();
+                                                $stuck = $log->isStuck();
+                                                [$stText, $stColor, $stIcon] = match (true) {
+                                                    $log->isSent() => ['Terkirim', 'success', 'fa-check-circle'],
+                                                    $log->isPending() && !$stuck => ['Dalam Antrean', 'warning', 'fa-clock-o'],
+                                                    default => ['Gagal', 'danger', 'fa-times-circle'],
+                                                };
+                                                $reason = $stuck
+                                                    ? 'Antrean tidak diproses lebih dari 10 menit. Pastikan queue worker berjalan (php artisan queue:work).'
+                                                    : $log->error;
+                                            @endphp
+                                            <tr>
+                                                <td style="white-space: nowrap;">
+                                                    {{ $log->created_at?->translatedFormat('d M Y') }}<br>
+                                                    <span class="text-muted">{{ $log->created_at?->format('H:i') }}</span>
+                                                </td>
+                                                <td>
+                                                    <div class="font-weight-bold">{{ $log->contextLabel() }}</div>
+                                                    @if($arsip)
+                                                        <div class="text-muted">No. {{ $arsip->nomor_surat }} — {{ \Illuminate\Support\Str::limit($arsip->surat_dari, 40) }}</div>
+                                                    @elseif($log->notifiable_id)
+                                                        <div class="text-muted font-italic">Surat sudah dihapus</div>
+                                                    @endif
+                                                    <span class="badge badge-light border">{{ $log->type === 'file' ? 'Dokumen' : 'Teks' }}</span>
+                                                </td>
+                                                <td>
+                                                    {{ $log->recipient_name ?: '-' }}<br>
+                                                    <span class="text-muted">{{ $log->phone ?: 'nomor kosong' }}</span>
+                                                </td>
+                                                <td style="min-width: 200px;">
+                                                    <span class="badge badge-{{ $stColor }} p-1"><i class="fa {{ $stIcon }} mr-1"></i>{{ $stText }}</span>
+                                                    @if($log->isSent() && $log->sent_at)
+                                                        <div class="text-muted">{{ $log->sent_at->translatedFormat('d M H:i') }}</div>
+                                                    @endif
+                                                    @if($reason && !$log->isSent())
+                                                        <div class="{{ $stColor === 'danger' ? 'text-danger' : 'text-warning' }} mt-1">
+                                                            <b>Alasan:</b> {{ $reason }}
+                                                        </div>
+                                                    @endif
+                                                    @if($log->attempts > 1)
+                                                        <div class="text-muted">{{ $log->attempts }}x percobaan</div>
+                                                    @endif
+                                                </td>
+                                                <td class="text-right" style="white-space: nowrap;">
+                                                    @if(($log->isFailed() || $stuck) && !empty($log->payload))
+                                                        <button type="button" class="btn btn-sm btn-outline-danger btn-wa-resend"
+                                                            data-url="{{ route('e-office.wa.resend', $log->id) }}">
+                                                            <i class="fa fa-refresh mr-1"></i> Kirim Ulang
+                                                        </button>
+                                                    @endif
+                                                </td>
+                                            </tr>
+                                        @empty
+                                            <tr>
+                                                <td colspan="5" class="text-center text-muted py-4">Belum ada riwayat notifikasi WhatsApp.</td>
+                                            </tr>
+                                        @endforelse
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center flex-wrap">
+                                <small class="text-muted mb-2">
+                                    @if($waLogs->total())
+                                        Menampilkan {{ $waLogs->firstItem() }}–{{ $waLogs->lastItem() }} dari {{ $waLogs->total() }} notifikasi
+                                    @endif
+                                </small>
+                                <div class="mb-2">{{ $waLogs->links('pagination::bootstrap-4') }}</div>
+                            </div>
+                        @endif
+                    </div>
                 </div>
 
                 {{-- ── Modal QR ── --}}
@@ -346,6 +490,22 @@
                     out.className = 'd-block mt-1 ' + (res.ok ? 'text-success' : 'text-danger');
                     out.textContent = res.message || (res.ok ? 'Terkirim' : 'Gagal');
                 }).finally(() => btn.disabled = false);
+            });
+
+            document.querySelectorAll('.btn-wa-resend').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    if (!confirm('Kirim ulang notifikasi WhatsApp ini?')) return;
+                    btn.disabled = true;
+                    btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Mengirim...';
+                    api(btn.dataset.url, 'POST').then(res => {
+                        alert(res.message || 'Selesai');
+                        window.location.reload();
+                    }).catch(() => {
+                        alert('Gagal menghubungi server.');
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="fa fa-refresh mr-1"></i> Kirim Ulang';
+                    });
+                });
             });
 
             $(function () {

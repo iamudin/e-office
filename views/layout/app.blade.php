@@ -558,6 +558,35 @@
         </script>
     @endif
 
+    <script>
+        // Kirim / kirim ulang notifikasi WA dari badge status (lihat views/partials/wa-badge.blade.php)
+        function eoWaResend(btn) {
+            if (btn.disabled) return;
+            if (!confirm('Kirim notifikasi WhatsApp ini sekarang?')) return;
+            const original = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Mengirim...';
+            fetch(btn.dataset.url, {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content'),
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json'
+                },
+                body: btn.dataset.body || '{}'
+            }).then(async r => {
+                let res = {};
+                try { res = await r.json(); } catch (e) { res = { message: 'Respon server tidak valid (' + r.status + ')' }; }
+                alert(res.message || (r.ok ? 'Selesai' : 'Gagal (' + r.status + ')'));
+                window.location.reload();
+            }).catch(() => {
+                alert('Gagal menghubungi server.');
+                btn.disabled = false;
+                btn.innerHTML = original;
+            });
+        }
+    </script>
+
     @stack('scripts')
 </body>
 

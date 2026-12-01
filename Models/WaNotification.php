@@ -35,6 +35,30 @@ class WaNotification extends Model
         'sent_at' => 'datetime',
     ];
 
+    public const CONTEXTS = [
+        'surat_baru' => 'Surat baru → Kasubag Umum',
+        'teruskan_kadis' => 'Paraf → Kepala Dinas',
+        'disposisi_kadis' => 'Disposisi Kadis → Pejabat',
+        'teruskan_staf' => 'Teruskan Kabid → Staf',
+        'lainnya' => 'Lainnya',
+    ];
+
+    public function contextLabel(): string
+    {
+        return self::CONTEXTS[$this->context] ?? ucfirst(str_replace('_', ' ', (string) $this->context));
+    }
+
+    /**
+     * Surat (Arsip) terkait notifikasi ini, bila ada.
+     */
+    public function relatedArsip(): ?Arsip
+    {
+        $n = $this->notifiable;
+        if ($n instanceof Arsip) return $n;
+        if ($n instanceof Disposisi) return $n->arsip;
+        return null;
+    }
+
     public function notifiable()
     {
         return $this->morphTo();
@@ -72,12 +96,22 @@ class WaNotification extends Model
         if (!$user || !($this->isFailed() || $this->isStuck()) || empty($this->payload)) {
             return false;
         }
+        return self::userCanSend($user, $this->notifiable);
+    }
+
+    /**
+     * Apakah user boleh mengirim (ulang) notifikasi WA untuk objek ini.
+     * Kadis, Kasubag & Operator: semua. Kabid: hanya disposisinya sendiri (teruskan ke staf).
+     */
+    public static function userCanSend($user, $notifiable): bool
+    {
+        if (!$user) {
+            return false;
+        }
         if ($user->is_kadis() || $user->is_kasubag() || $user->is_operator()) {
             return true;
         }
-        // Kabid boleh mengirim ulang notifikasi dari disposisinya sendiri (teruskan ke staf).
-        $n = $this->notifiable;
-        return $n instanceof Disposisi && $user->pejabat && $n->pejabat_id == $user->pejabat->id;
+        return $notifiable instanceof Disposisi && $user->pejabat && $notifiable->pejabat_id == $user->pejabat->id;
     }
 
     public function badge(array $options = []): string

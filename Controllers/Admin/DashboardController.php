@@ -73,15 +73,64 @@ class DashboardController extends Controller implements HasMiddleware
             return back()->with('success', 'Pengaturan berhasil disimpan');
         }
         $waStatus = \App\Models\Plugins\EOffice\WaGateway::status();
+        $waFailed = 0;
+        $waCounts = ['semua' => 0, 'terkirim' => 0, 'gagal' => 0, 'antrian' => 0];
+        $waLogs = null;
         try {
             $waFailed = \App\Models\Plugins\EOffice\WaNotification::query()
                 ->where('status', \App\Models\Plugins\EOffice\WaNotification::GAGAL)
                 ->where('created_at', '>=', now()->subDays(7))
                 ->count();
+            [$waLogs, $waCounts] = $this->waHistory($request);
         } catch (\Throwable $e) {
-            $waFailed = 0; // tabel belum dimigrasi
+            // tabel belum dimigrasi
         }
-        return view('e-office::admin.appconfig', compact('customDomain', 'waStatus', 'waFailed'));
+        return view('e-office::admin.appconfig', compact('customDomain', 'waStatus', 'waFailed', 'waLogs', 'waCounts'));
+    }
+
+    /**
+     * Riwayat pengiriman notifikasi WA (filter: wa_status, wa_context, wa_q).
+     */
+    protected function waHistory(Request $request): array
+    {
+        $model = \App\Models\Plugins\EOffice\WaNotification::class;
+
+        $search = function ($q) use ($request) {
+            if ($ctx = $request->query('wa_context')) {
+                $q->where('context', $ctx);
+            }
+            if ($term = trim((string) $request->query('wa_q'))) {
+                $q->where(function ($w) use ($term) {
+                    $w->where('recipient_name', 'like', '%' . $term . '%')
+                        ->orWhere('phone', 'like', '%' . $term . '%')
+                        ->orWhere('error', 'like', '%' . $term . '%');
+                });
+            }
+        };
+
+        $counts = $model::query()->tap($search)
+            ->selectRaw('status, count(*) as total')->groupBy('status')
+            ->pluck('total', 'status')->all();
+        $counts = [
+            'semua' => array_sum($counts),
+            'terkirim' => $counts['terkirim'] ?? 0,
+            'gagal' => $counts['gagal'] ?? 0,
+            'antrian' => $counts['antrian'] ?? 0,
+        ];
+
+        $logs = $model::query()->tap($search)
+            ->when(in_array($request->query('wa_status'), ['terkirim', 'gagal', 'antrian']), fn($q) => $q->where('status', $request->query('wa_status')))
+            ->with(['notifiable' => function ($m) {
+                $m->morphWith([
+                    \App\Models\Plugins\EOffice\Disposisi::class => ['arsip'],
+                ]);
+            }])
+            ->latest('id')
+            ->paginate(15, ['*'], 'wa_page')
+            ->withQueryString()
+            ->fragment('riwayat-wa');
+
+        return [$logs, $counts];
     }
     function judulPeriode($tanggalMulai, $tanggalAkhir)
     {

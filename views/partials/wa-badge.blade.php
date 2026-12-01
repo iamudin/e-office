@@ -2,15 +2,39 @@
     Badge status notifikasi WhatsApp.
     Variabel:
       $notif   : App\Models\Plugins\EOffice\WaNotification|null
+      $model   : (opsional) Arsip|Disposisi pemicu notifikasi — dipakai untuk kirim manual bila belum ada catatan
+      $context : (opsional) tahap notifikasi (surat_baru, teruskan_kadis, disposisi_kadis, teruskan_staf)
       $label   : (opsional) teks awalan, default "Notif WA"
-      $compact : (opsional) true = hanya badge + alasan singkat (untuk tabel)
+      $compact : (opsional) true = tampilan ringkas (untuk tabel)
       $resend  : (opsional) false = sembunyikan tombol kirim ulang
+    Fungsi JS eoWaResend() didefinisikan di layout e-office.
 --}}
 @php
     $label = $label ?? 'Notif WA';
     $compact = $compact ?? false;
-    $resend = $resend ?? !$compact;
+    $resend = $resend ?? true;
+    $model = $model ?? null;
+    $context = $context ?? null;
     $base = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border';
+
+    // Tentukan tombol kirim (ulang)
+    $sendUrl = null;
+    $sendBody = null;
+    $sendText = 'Kirim Ulang';
+    if ($resend) {
+        if ($notif && $notif->canResend()) {
+            $sendUrl = plugin_route('e-office.wa-notifikasi.kirim-ulang', $notif->id);
+        } elseif (!$notif && $model && $context
+            && \App\Models\Plugins\EOffice\WaNotification::userCanSend(e_office_user(), $model)) {
+            $sendUrl = plugin_route('e-office.wa-notifikasi.kirim');
+            $sendBody = [
+                'model' => $model instanceof \App\Models\Plugins\EOffice\Disposisi ? 'disposisi' : 'arsip',
+                'id' => (string) $model->getKey(),
+                'context' => $context,
+            ];
+            $sendText = 'Kirim Notif WA';
+        }
+    }
 @endphp
 <div class="eo-wa-badge mt-1.5 {{ $compact ? '' : 'text-left' }}">
     @if(!$notif)
@@ -48,34 +72,15 @@
             <span class="font-semibold">Alasan:</span> {{ $reason }}
             @if($notif->attempts > 1) <span class="text-rose-400">({{ $notif->attempts }}x percobaan)</span> @endif
         </p>
-        @if($resend && $notif->canResend())
-            <button type="button"
-                onclick="if(confirm('Kirim ulang notifikasi WhatsApp ini?')){ eoWaResend(this, '{{ plugin_route('e-office.wa-notifikasi.kirim-ulang', $notif->id) }}'); }"
-                class="mt-1 inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-rose-600 text-white hover:bg-rose-700">
-                <i class="fa fa-refresh"></i> Kirim Ulang
-            </button>
-            @once
-                <script>
-                    function eoWaResend(btn, url) {
-                        btn.disabled = true;
-                        btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Mengirim...';
-                        fetch(url, {
-                            method: 'POST',
-                            headers: {
-                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content'),
-                                'Accept': 'application/json'
-                            }
-                        }).then(r => r.json()).then(res => {
-                            alert(res.message || 'Selesai');
-                            window.location.reload();
-                        }).catch(() => {
-                            alert('Gagal menghubungi server.');
-                            btn.disabled = false;
-                            btn.innerHTML = '<i class="fa fa-refresh"></i> Kirim Ulang';
-                        });
-                    }
-                </script>
-            @endonce
-        @endif
+    @endif
+
+    @if($sendUrl)
+        <button type="button"
+            data-url="{{ $sendUrl }}"
+            @if($sendBody) data-body="{{ json_encode($sendBody) }}" @endif
+            onclick="event.preventDefault(); event.stopPropagation(); eoWaResend(this);"
+            class="eo-wa-send mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium {{ $notif ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700' }} text-white">
+            <i class="fa {{ $notif ? 'fa-refresh' : 'fa-paper-plane' }}"></i> {{ $sendText }}
+        </button>
     @endif
 </div>

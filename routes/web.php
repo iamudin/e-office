@@ -33,6 +33,7 @@ add_plugin_public_route(['name' => 'e-office.surat-masuk.datatable', 'method' =>
 add_plugin_public_route(['name' => 'e-office.surat-masuk.riwayat', 'method' => 'POST', 'path' => '/surat-masuk/riwayat', 'controller' => $suratCtrl, 'function' => 'riwayat']);
 add_plugin_public_route(['name' => 'e-office.surat-masuk.disposisi', 'method' => 'PUT', 'path' => '/surat-masuk/{arsip}/disposisi', 'controller' => $suratCtrl, 'function' => 'disposisi']);
 add_plugin_public_route(['name' => 'e-office.wa-notifikasi.kirim-ulang', 'method' => 'POST', 'path' => '/wa-notifikasi/{id}/kirim-ulang', 'controller' => $suratCtrl, 'function' => 'resendWa']);
+add_plugin_public_route(['name' => 'e-office.wa-notifikasi.kirim', 'method' => 'POST', 'path' => '/wa-notifikasi/kirim', 'controller' => $suratCtrl, 'function' => 'sendWa']);
 add_plugin_public_route(['name' => 'e-office.merge.pdf', 'method' => 'POST', 'path' => '/merge-pdf', 'controller' => $suratCtrl, 'function' => 'merge_pdf']);
 
 $briefingCtrl = 'App\Http\Controllers\Plugins\EOffice\Admin\BriefingController';
@@ -83,4 +84,5 @@ $waCtrl = 'App\Http\Controllers\Plugins\EOffice\Admin\WaDeviceController';
 add_route('admin', ['title' => 'Status WA', 'name' => 'e-office.wa.status', 'icon' => '', 'path' => 'e-office/pengaturan/wa/status', 'method' => 'get', 'function' => 'status', 'controller' => $waCtrl, 'show_in_sidebar' => false]);
 add_route('admin', ['title' => 'QR WA', 'name' => 'e-office.wa.qr', 'icon' => '', 'path' => 'e-office/pengaturan/wa/qr', 'method' => 'post', 'function' => 'qr', 'controller' => $waCtrl, 'show_in_sidebar' => false]);
 add_route('admin', ['title' => 'Putuskan WA', 'name' => 'e-office.wa.logout', 'icon' => '', 'path' => 'e-office/pengaturan/wa/logout', 'method' => 'post', 'function' => 'logout', 'controller' => $waCtrl, 'show_in_sidebar' => false]);
+add_route('admin', ['title' => 'Kirim Ulang WA', 'name' => 'e-office.wa.resend', 'icon' => '', 'path' => 'e-office/pengaturan/wa/notifikasi/{id}/kirim-ulang', 'method' => 'post', 'function' => 'resend', 'controller' => $waCtrl, 'show_in_sidebar' => false]);
 add_route('admin', ['title' => 'Tes WA', 'name' => 'e-office.wa.test', 'icon' => '', 'path' => 'e-office/pengaturan/wa/test', 'method' => 'post', 'function' => 'test', 'controller' => $waCtrl, 'show_in_sidebar' => false]);

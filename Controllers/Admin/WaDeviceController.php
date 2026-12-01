@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Plugins\EOffice\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Plugins\EOffice\WaGateway;
+use App\Models\Plugins\EOffice\WaNotification;
+use App\Models\Plugins\EOffice\WaSender;
 use Illuminate\Http\Request;
 
 /**
@@ -64,6 +66,34 @@ class WaDeviceController extends Controller
         $this->authorizeAdmin();
         $res = WaGateway::deleteSession();
         return response()->json($res, $res['ok'] ? 200 : 422);
+    }
+
+    /**
+     * Kirim ulang notifikasi yang gagal / macet dari halaman riwayat admin.
+     */
+    public function resend($id)
+    {
+        $this->authorizeAdmin();
+        $notif = WaNotification::find($id);
+        if (!$notif) {
+            return response()->json(['ok' => false, 'message' => 'Data notifikasi tidak ditemukan.'], 404);
+        }
+        if (!($notif->isFailed() || $notif->isStuck()) || empty($notif->payload)) {
+            return response()->json(['ok' => false, 'message' => 'Hanya notifikasi yang gagal / macet yang dapat dikirim ulang.'], 422);
+        }
+
+        WaSender::dispatch(array_merge($notif->payload, ['notification_id' => $notif->id]));
+        $notif->refresh();
+
+        return response()->json([
+            'ok' => !$notif->isFailed(),
+            'status' => $notif->status,
+            'message' => match ($notif->status) {
+                WaNotification::TERKIRIM => 'Notifikasi berhasil dikirim.',
+                WaNotification::GAGAL => 'Masih gagal terkirim: ' . $notif->error,
+                default => 'Notifikasi dimasukkan ke antrean pengiriman.',
+            },
+        ]);
     }
 
     /**
